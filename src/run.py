@@ -19,7 +19,12 @@ from src import data_prep, infer, merge, slice as slice_stage, train
 from src.config import load_config
 from src.utils import append_registry, get_or_create_run_dir, registry_row, save_resolved_config, setup_logging
 
-STAGE_ORDER = ["prepare", "train", "infer", "slice", "merge"]
+# relabel BİLEREK burada import edilmiyor: vLLM gibi ağır/kırılgan bir
+# bağımlılık getiriyor, sadece "relabel" aşaması gerçekten çağrıldığında
+# (bkz. _run_single_stage) lazy olarak import ediliyor ki vLLM kurulu
+# değilse/bozuksa diğer aşamalar (prepare/train/infer/slice/merge) bundan
+# hiç etkilenmesin.
+STAGE_ORDER = ["prepare", "train", "infer", "slice", "relabel", "merge"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -52,6 +57,10 @@ def _run_single_stage(stage: str, cfg, run_dir, logger, args) -> dict:
         return infer.run(cfg, run_dir, logger, force=args.force)
     if stage == "slice":
         return slice_stage.run(cfg, run_dir, logger, force=args.force)
+    if stage == "relabel":
+        from src import relabel  # lazy import — bkz. yukarıdaki STAGE_ORDER notu
+
+        return relabel.run(cfg, run_dir, logger, force=args.force)
     if stage == "merge":
         return merge.run(cfg, run_dir, logger, force=args.force)
     raise ValueError(f"Bilinmeyen aşama: {stage}")

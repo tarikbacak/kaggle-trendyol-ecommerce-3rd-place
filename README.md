@@ -4,8 +4,9 @@
 eden uçtan uca bir pipeline. Gemma teacher'ın 3.36M satırlık tahminini bir
 student modele (`xlm-roberta-large`) damıtır, student'ın teacher ile
 çeliştiği ya da kararsız kaldığı satırları bir dilim olarak çıkarır, bu
-dilim harici güçlü bir LLM ile yeniden etiketlendikten sonra sonucu
-teacher etiketiyle birleştirip Kaggle submission'ı üretir.
+dilimi kendi sunucumuzda ayağa kaldırdığımız güçlü bir modelle (Qwen3.6-27B
+— yarışma kuralları harici API'ye izin vermiyor) otomatik olarak yeniden
+etiketler ve sonucu teacher etiketiyle birleştirip Kaggle submission'ı üretir.
 
 Tek H100 GPU'lu bir Linux sunucuda, SSH bağlantısı kopsa bile devam
 edecek ve kaldığı yerden resume edebilecek şekilde tasarlandı.
@@ -30,15 +31,49 @@ dosyaların varlığını kontrol eder; eksikse anlaşılır bir hata verir.
 | 2 | train     | prepared/train, prepared/val             | `models/{exp}/` (final model), `outputs/runs/{run}/checkpoints/` |
 | 3 | infer     | models/{exp}, prepared/infer             | `outputs/runs/{run}/infer/probs.parquet`             |
 | 4 | slice     | infer/probs.parquet, gemma_labels.csv    | `outputs/slices/{exp}.parquet` + istatistikler       |
+| 4.5 | relabel | outputs/slices/{exp}.parquet             | `outputs/relabels/{exp}_qwen_relabel.csv` (id,prob)  |
 | 5 | merge     | slice + outputs/relabels/*.csv           | `outputs/submission_{exp}.csv`                       |
 
-Aşama 4 ile 5 arasında **manuel bir adım var**: `outputs/slices/{exp}.parquet`
-dosyasındaki satırları güçlü bir LLM ile (bu pipeline'ın dışında, örn. bir
-Kaggle notebook'unda ya da başka bir scriptle) yeniden etiketleyip, sonucu
-`id,prob` kolonlarıyla `outputs/relabels/` altına bir CSV/parquet olarak
-koymanız gerekiyor. `outputs/relabels/` altında 0..N dosya olabilir; hepsi
-otomatik bulunup merge stratejisine göre ensemble'a katılır. Hiç dosya
-yoksa merge yine çalışır ama dilim için sadece teacher+student kullanır.
+`relabel` aşaması, dilimi kendi sunucumuzda ayağa kaldırdığımız bir modelle
+(varsayılan config: Qwen3.6-27B) otomatik olarak yeniden etiketler ve
+sonucu doğrudan `outputs/relabels/` altına `id,prob` formatında yazar —
+`merge` aşaması bunu otomatik bulup ensemble'a katar, elle bir şey
+yapmanıza gerek yok. `outputs/relabels/` altında 0..N dosya olabilir
+(örn. birden fazla model/konfigürasyonla relabel denerseniz), hepsi
+otomatik bulunur. `relabel` aşamasını atlarsanız (ya da hiç dosya yoksa)
+`merge` yine çalışır, sadece dilim için teacher+student kullanır.
+
+### vLLM kurulum notu (relabel aşaması için önemli)
+
+Bu sunucudaki NVIDIA sürücüsü (550.163.01, `nvidia-smi`'ye göre CUDA 12.4
+destekliyor) ile PyPI'daki varsayılan vLLM paketi uyumsuz — `pip install
+vllm` CUDA 13 gerektiren derlenmiş kernel'lerle geliyor ve model
+yüklerken "CUDA driver version is insufficient for CUDA runtime version"
+hatasıyla çöküyor. Çözüm, vLLM'in GitHub release'lerinde ayrıca
+yayınlanan CUDA 12.9 için derlenmiş paketi kurmak (torch'un zaten
+kullandığımız cu129 derlemesiyle aynı aile, bu sürücüyle uyumlu):
+
+```bash
+VLLM_VERSION=0.25.1   # kurulu vllm sürümünüzle eşleştirin: pip show vllm
+.venv/bin/pip install \
+  "https://github.com/vllm-project/vllm/releases/download/v${VLLM_VERSION}/vllm-${VLLM_VERSION}+cu129-cp38-abi3-manylinux_2_28_x86_64.whl"
+```
+
+İkinci bir ayar daha gerekiyor: vLLM'in flashinfer tabanlı top-k/top-p
+sampling kernel'i ilk kullanımda JIT derleme yapmaya çalışıyor ve bu
+ortamda uyumlu bir CUDA derleyicisi (nvcc) kurulu olmadığı için derleme
+başarısız oluyor. relabel için zaten greedy (temperature=0) sampling
+kullandığımızdan bu kernel'e hiç ihtiyaç yok; `VLLM_USE_FLASHINFER_SAMPLER=0`
+ortam değişkeniyle bu yol tamamen atlanıyor — `run.sh` bunu otomatik
+ayarlıyor, doğrudan `python -m src.run` çalıştırıyorsanız elle export
+etmeniz gerekir:
+
+```bash
+export VLLM_USE_FLASHINFER_SAMPLER=0
+```
+
+Bu iki ayar da küçük bir modelle (Qwen3-0.6B) uçtan uca doğrulandı;
+detaylı gerekçe `src/relabel.py` dosyasının başındaki yorumda.
 
 ## Örnek iş akışı
 
@@ -58,16 +93,15 @@ bash run.sh exp01_xlmr train --resume   # gerekirse (aslında son checkpoint oto
 bash run.sh exp01_xlmr infer
 bash run.sh exp01_xlmr slice
 
-# 4) outputs/slices/exp01_xlmr.parquet dosyasını harici güçlü bir LLM ile
-#    yeniden etiketleyip sonucu outputs/relabels/ altına (id,prob) koyun.
+# 4) Dilimi Qwen3.6-27B ile otomatik yeniden etiketle (kendi sunucumuzda,
+#    yarışma kurallarına uygun). Bu da uzun sürebilir, run.sh ile başlatın.
+bash run.sh exp01_xlmr relabel
 
 # 5) Birleştir + submission üret (sanity check'ler otomatik çalışır)
 bash run.sh exp01_xlmr merge
 ```
 
-Tüm aşamaları arka arkaya koşturmak isterseniz (merge'i relabel dosyası
-olmadan da çalıştırır, sonra relabel ekleyip tekrar `merge --force`
-çağırabilirsiniz):
+Tüm aşamaları arka arkaya koşturmak isterseniz:
 
 ```bash
 bash run.sh exp01_xlmr all
@@ -125,6 +159,10 @@ dosyasında ve her run dizinindeki `config.resolved.yaml` içinde saklanır.
 - `train.batch_size`, `train.grad_accum`, `train.lr`, `train.epochs`, `seed`
 - `data_prep.val_ratio`, `data_prep.debug_n_rows` (küçük örneklemle hızlı test)
 - `slice.uncertainty_margin` (|prob-0.5| < margin -> kararsız)
+- `relabel.model_name` (varsayılan Qwen3.6-27B), `relabel.batch_size`,
+  `relabel.prompt_template`, `relabel.debug_n_rows` (küçük örneklemle hızlı test —
+  bkz. `src/configs/debug_relabel.yaml`, küçük bir modelle mekanizmayı
+  doğrulamak için hazır bir örnek)
 - `merge.strategy` (`majority_vote` | `prob_mean` | `teacher_only`), `merge.prob_mean_threshold`
 - `text_template.title_max_chars` / `category_max_chars` / `attributes_max_chars`
 
@@ -138,6 +176,8 @@ dosyasında ve her run dizinindeki `config.resolved.yaml` içinde saklanır.
 - `infer`: 3.36M satır `infer.shard_size` (varsayılan 50.000) boyutunda
   parçalara bölünür; her shard ayrı parquet dosyasına yazılır, zaten var
   olan shard'lar atlanır. Sonda tüm shard'lar tek dosyada birleştirilir.
+- `relabel`: aynı shard mantığı (`relabel.shard_size`, varsayılan 5.000)
+  dilim üzerinde uygulanır.
 - Aynı deney (`experiment.name`) için art arda çağrılan komutlar aynı run
   dizinini bulup kullanır (`--new-run` ile bilerek yeni bir run
   başlatabilirsiniz).
@@ -167,24 +207,33 @@ rakamlar sadece kabaca planlama içindir:
 - **infer** (3.36M satır, batch 256): **~21.5 dakika** (2026-07-16'da ölçüldü,
   68 shard, GPU peak ~4.5GB — forward-only olduğu için train'den çok daha hafif)
 - **slice**: **~16 saniye** (2026-07-16'da ölçüldü — sadece join + filtre)
+- **relabel** (68.881 satırlık dilim, Qwen3.6-27B, vLLM continuous batching):
+  henüz tam ölçek ölçülmedi — mekanizma küçük bir modelle (Qwen3-0.6B, 20
+  satır) uçtan uca doğrulandı, 27B ölçeğinde muhtemelen 30-90 dakika
+  civarında olması bekleniyor (vLLM'in batching'i sayesinde infer'a yakın
+  bir hızda); ilk gerçek koşudan sonra bu tahmin güncellenmeli
 - **merge**: **~14-15 saniye** (2026-07-16'da ölçüldü, 3 farklı stratejiyle test edildi)
 
 ## requirements.txt
 
 `torch`, `transformers`, `datasets`, `accelerate`, `pandas`, `pyarrow`,
-`scikit-learn`, `pyyaml`, `tqdm` — bilinçli olarak minimal tutuldu.
+`scikit-learn`, `pyyaml`, `tqdm` — bilinçli olarak minimal tutuldu. `relabel`
+aşaması ek olarak `vllm` gerektirir; bu sunucuda özel bir kurulum komutu
+gerekiyor, bkz. yukarıdaki "vLLM kurulum notu" bölümü — sıradan
+`pip install vllm` çalışmıyor.
 
 ## Dosya yapısı
 
 ```
 src/
-├── configs/base.yaml, exp01_xlmr.yaml
+├── configs/base.yaml, exp01_xlmr.yaml, debug_smoke.yaml, debug_relabel.yaml
 ├── run.py            # CLI giriş noktası, aşama yönlendirme
 ├── config.py          # YAML yükleme + miras/merge
 ├── data_prep.py       # aşama 1
 ├── train.py           # aşama 2
 ├── infer.py           # aşama 3
 ├── slice.py           # aşama 4
+├── relabel.py          # aşama 4.5 (opsiyonel, otomatik — Qwen ile relabel)
 ├── merge.py           # aşama 5 + sanity check
 ├── status.py          # durum özeti
 └── utils.py            # logging kurulumu, seed, metin şablonu, ortak yardımcılar

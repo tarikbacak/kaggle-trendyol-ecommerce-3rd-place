@@ -85,6 +85,49 @@ slice:
   uncertainty_margin: 0.15   # |prob - 0.5| < margin ise "kararsız" sayılır
 
 # ---------------------------------------------------------------------------
+# Aşama 4.5: relabel (opsiyonel, otomatik) — dilimi kendi sunucumuzda ayağa
+# kaldırdığımız güçlü bir modelle (yarışma kuralları harici API'ye izin
+# vermiyor) yeniden etiketler. Çıktı outputs/relabels/ altına id,prob
+# formatında yazılır; merge aşaması bunu otomatik bulup ensemble'a katar.
+#
+# vLLM kullanılıyor (yüksek verimli continuous batching için) ama bu
+# sunucuda çalışması için iki özel ayar gerekti — bkz. README "vLLM kurulum
+# notu" ve src/relabel.py başındaki uzun açıklama:
+#   1) PyPI'daki varsayılan `pip install vllm` CUDA 13 gerektiriyor, bu
+#      sunucunun sürücüsü (550.163.01) sadece CUDA 12.4'e kadar destekliyor
+#      -> GitHub release'lerindeki "+cu129" wheel'i kurulmalı.
+#   2) flashinfer'in JIT derlemeli top-k/top-p kernel'i bu ortamda
+#      derlenemiyor (uyumlu nvcc yok) -> zaten greedy sampling kullandığımız
+#      için VLLM_USE_FLASHINFER_SAMPLER=0 ile bu yol tamamen atlanıyor
+#      (run.sh ve relabel.py bunu otomatik ayarlıyor).
+# ---------------------------------------------------------------------------
+relabel:
+  model_name: "Qwen/Qwen3.6-27B"   # HF repo id ya da yerel bir yol
+  dtype: "bfloat16"
+  max_model_len: 2048
+  gpu_memory_utilization: 0.90
+  enable_thinking: false   # sınıflandırma görevi için hız amaçlı kapalı; Qwen3 ailesinde chat template destekliyorsa uygulanır
+  shard_size: 5000          # resume granülerliği (infer'daki shard mantığının aynısı)
+  temperature: 0.0
+  max_tokens: 4
+  logprobs: 20              # olasılık çıkarımı için ilk token'ın top-K logprob'u
+  positive_answer: "1"
+  negative_answer: "0"
+  output_filename: null     # null ise "{exp_name}_qwen_relabel.csv" kullanılır
+  debug_n_rows: null        # küçük örneklemle hızlı test için
+  prompt_template: |
+    Sen bir e-ticaret arama motorunda relevans (alaka düzeyi) değerlendirmesi yapan bir uzmansın.
+    Aşağıda bir kullanıcının arama sorgusu ve bir ürünün bilgileri verilmiştir.
+    Bu ürünün, arama sorgusuyla ALAKALI olup olmadığına karar ver.
+
+    {text}
+
+    Kurallar:
+    - Ürün, aranan şeyin doğrudan bir örneğiyse ya da kullanıcının aradığı ihtiyacı karşılıyorsa ALAKALI kabul et.
+    - Ürün tamamen farklı bir kategori/kullanım amacına sahipse ya da aramayla ilgisizse ALAKASIZ kabul et.
+    - SADECE tek bir karakterle cevap ver, açıklama yapma: "1" (alakalı) ya da "0" (alakasız).
+
+# ---------------------------------------------------------------------------
 # Aşama 5: merge
 # strategy:
 #   - teacher_only   : dilim içinde de teacher etiketi aynen korunur (kontrol amaçlı)

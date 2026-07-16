@@ -1,0 +1,12 @@
+# relabel mekanizmasını (vLLM + chat template + logprob çıkarımı) küçük bir
+# modelle uçtan uca doğrulamak için. Qwen3.6-27B yerine çok daha küçük bir
+# Qwen3 modeli kullanıyoruz ki indirme/yükleme birkaç dakikada bitsin; asıl
+# deneyde exp01_xlmr.yaml'daki gibi Qwen3.6-27B kullanılacak.
+experiment:
+  name: "debug_relabel"
+
+relabel:
+  model_name: "Qwen/Qwen3-0.6B"
+  max_model_len: 1024
+  gpu_memory_utilization: 0.5
+  debug_n_rows: 20

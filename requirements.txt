@@ -7,3 +7,12 @@ pyarrow>=14.0
 scikit-learn>=1.3
 pyyaml>=6.0
 tqdm>=4.65
+
+# relabel aşaması (Qwen ile otomatik yeniden etiketleme) için vLLM gerekir.
+# DİKKAT: `pip install vllm` YAPMAYIN — PyPI'daki varsayılan paket CUDA 13
+# gerektiriyor ve sürücüsü CUDA 13'ü desteklemeyen sunucularda (ör. bu
+# projenin geliştirildiği H100 sunucusu, sürücü 550.163.01/CUDA 12.4) model
+# yüklerken "CUDA driver version is insufficient" hatasıyla çöker. Bunun
+# yerine GitHub release'lerindeki CUDA 12.9 için derlenmiş paketi kurun
+# (torch'un zaten kullandığı cu129 ailesiyle uyumlu) — bkz. README "vLLM
+# kurulum notu" bölümü için tam komut.

@@ -15,7 +15,7 @@ import os
 import subprocess
 from pathlib import Path
 
-STAGES = ["prepare", "train", "infer", "slice", "merge"]
+STAGES = ["prepare", "train", "infer", "slice", "relabel", "merge"]
 
 
 def _stage_marker(run_dir: Path, stage: str, models_dir: Path, exp_name: str, slices_dir: Path) -> str:

@@ -52,6 +52,13 @@ if [ ! -x "$PYTHON_BIN" ]; then
   exit 1
 fi
 
+# relabel aşaması vLLM kullanıyor; bu sunucuda flashinfer'in JIT derlemeli
+# top-k/top-p sampling kernel'i derlenemediği için (uyumlu nvcc yok) ve
+# zaten greedy sampling kullandığımızdan bu yolu tamamen kapatıyoruz.
+# Diğer aşamalar bu değişkenden etkilenmiyor, o yüzden her zaman ayarlamak
+# zararsız (bkz. src/relabel.py başındaki not).
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+
 echo "Başlatılıyor: ${EXP_NAME} / ${STAGE}  (konsol log: ${CONSOLE_LOG})"
 nohup "$PYTHON_BIN" -m src.run --config "$CONFIG_PATH" --stage "$STAGE" "${EXTRA_ARGS[@]}" \
   > "$CONSOLE_LOG" 2>&1 &

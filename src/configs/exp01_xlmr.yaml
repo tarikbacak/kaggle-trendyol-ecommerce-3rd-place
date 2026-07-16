@@ -23,6 +23,9 @@ train:
 slice:
   uncertainty_margin: 0.15
 
+relabel:
+  model_name: "Qwen/Qwen3.6-27B"
+
 merge:
   strategy: "prob_mean"
   prob_mean_threshold: 0.5
