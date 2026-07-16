@@ -152,11 +152,26 @@ def run(cfg, run_dir: Path, logger: logging.Logger, force: bool = False) -> dict
         model_name = cfg.relabel.model_name
         logger.info(f"Relabel modeli yükleniyor: {model_name} (27B ölçeğinde bir model için birkaç dakika sürebilir)")
         tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+        # Qwen3.6-27B'ye özgü iki ek ayar (ilk gerçek koşuda öğrenildi, 2026-07-16):
+        #   * max_num_seqs: Qwen3.6 hibrit mimarili (attention + Mamba/GDN
+        #     linear-attention katmanları) ve her decode dizisi bir Mamba cache
+        #     bloğu istiyor. 27B model + %90 GPU'da yalnızca ~296 blok
+        #     sığdığından vLLM'in varsayılanı (1024 eşzamanlı dizi) engine'i
+        #     "max_num_seqs exceeds available Mamba cache blocks" hatasıyla
+        #     çökertti. 256'ya düşürüyoruz — throughput'u sınırlamaz çünkü
+        #     zaten kısa (max 4 token) üretimler yapıyoruz.
+        #   * gdn_prefill_backend="triton": GDN prefill kernel'inin varsayılan
+        #     flashinfer yolu ilk kullanımda nvcc ile JIT derleme istiyor ve bu
+        #     ortamda uyumlu nvcc olmadığı için derlenemiyor (warmup'ta her
+        #     katman için uyarı yağdı). Triton backend'i JIT gerektirmeden
+        #     çalışıyor; vLLM'in kendi log mesajı da bunu öneriyor.
         llm = LLM(
             model=model_name,
             dtype=cfg.relabel.get("dtype", "bfloat16"),
             gpu_memory_utilization=cfg.relabel.get("gpu_memory_utilization", 0.90),
             max_model_len=cfg.relabel.get("max_model_len", 2048),
+            max_num_seqs=cfg.relabel.get("max_num_seqs", 256),
+            gdn_prefill_backend=cfg.relabel.get("gdn_prefill_backend", "triton"),
             trust_remote_code=True,
         )
         sampling_params = SamplingParams(

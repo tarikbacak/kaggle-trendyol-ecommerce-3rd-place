@@ -106,6 +106,8 @@ relabel:
   dtype: "bfloat16"
   max_model_len: 2048
   gpu_memory_utilization: 0.90
+  max_num_seqs: 256          # Qwen3.6 hibrit (Mamba/GDN) mimarisi: her decode dizisi bir Mamba cache bloğu ister; 27B+%90 GPU'da ~296 blok sığıyor, vLLM varsayılanı (1024) engine'i çökertiyor
+  gdn_prefill_backend: "triton"   # varsayılan flashinfer yolu nvcc ile JIT derleme istiyor (bu ortamda yok); triton JIT gerektirmiyor
   enable_thinking: false   # sınıflandırma görevi için hız amaçlı kapalı; Qwen3 ailesinde chat template destekliyorsa uygulanır
   shard_size: 5000          # resume granülerliği (infer'daki shard mantığının aynısı)
   temperature: 0.0
