@@ -135,6 +135,26 @@ tmux new -s trendyol
 tmux attach -t trendyol   # tekrar bağlanmak için
 ```
 
+## Dilim marjinini kademeli genişletmek (relabel'ı daha geniş bir kesime uygulamak)
+
+`slice.uncertainty_margin` (varsayılan 0.15), teacher'ın "sessiz hatalarını"
+ne kadar agresif yakalamaya çalıştığınızı belirler — büyütmek daha fazla
+satırı Qwen'in hakemliğine gönderir. Bunu kademeli denemek için:
+
+```bash
+# exp01_xlmr.yaml içinde slice.uncertainty_margin'i ör. 0.15 -> 0.25 yapın, sonra:
+bash run.sh exp01_xlmr slice --force     # dilimi yeni marjinle yeniden üret
+bash run.sh exp01_xlmr relabel --force   # SADECE yeni eklenen satırları Qwen'e gönder
+bash run.sh exp01_xlmr merge --force     # submission'ı güncelle
+```
+
+`relabel` aşaması, `outputs/relabels/{exp}_qwen_relabel.csv` dosyasında
+zaten olasılığı bulunan id'leri otomatik atlar — yani marjini 0.15'ten
+0.25'e çıkarmak, önceki 68.881 satırı yeniden etiketlemez, sadece
+genişlemeyle eklenen delta'yı işler. Bu sayede marjini adım adım
+(0.20, 0.25, 0.30...) deneyip her adımda submission skorunu ölçmek,
+tüm dilimi baştan etiketlemekten çok daha ucuza gelir.
+
 ## Durum kontrolü
 
 ```bash

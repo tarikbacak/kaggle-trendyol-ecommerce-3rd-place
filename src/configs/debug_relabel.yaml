@@ -9,4 +9,4 @@ relabel:
   model_name: "Qwen/Qwen3-0.6B"
   max_model_len: 1024
   gpu_memory_utilization: 0.5
-  debug_n_rows: 20
+  debug_n_rows: null

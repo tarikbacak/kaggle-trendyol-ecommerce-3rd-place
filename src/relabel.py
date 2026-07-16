@@ -31,10 +31,19 @@ tek bir "0" ya da "1" token'ı üretmesini isteyip, o token pozisyonundaki
 logprob'lardan iki adayın (0 ve 1) göreli olasılığını hesaplıyoruz — bu,
 modelin kendi "ne kadar eminim" bilgisini de submission'a taşımamızı
 sağlıyor (tek başına sert bir 0/1'den çok daha bilgilendirici).
+
+Delta-only relabel (dilim marjini genişletildiğinde): `slice.uncertainty_margin`
+büyütülüp `slice --force` ile dilim yeniden üretildiğinde, bu dilim eskisinin
+bir üst kümesidir. relabel aşaması, `outputs/relabels/{exp}_qwen_relabel.csv`
+dosyasında zaten olasılığı bulunan id'leri baştan çıkarıp SADECE yeni eklenen
+satırları Qwen'e gönderir; sonda eski+yeni sonuçlar birleştirilip aynı
+dosyaya yazılır. Böylece marjini kademeli genişletmek, daha önce harcanan
+GPU saatini tekrar harcamaz.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import os
@@ -134,8 +143,16 @@ def run(cfg, run_dir: Path, logger: logging.Logger, force: bool = False) -> dict
     slice_path = Path(cfg.paths.slices_dir) / f"{exp_name}.parquet"
     check_files_exist({f"slice ({slice_path})": slice_path})
     relabel_stage_dir.mkdir(parents=True, exist_ok=True)
-    shards_dir = relabel_stage_dir / "shards"
-    shards_dir.mkdir(parents=True, exist_ok=True)
+
+    # Dilim genişledikçe (ör. uncertainty_margin büyütülünce) --force ile
+    # tekrar çağrıldığında, DAHA ÖNCE Qwen'den geçmiş satırları yeniden
+    # etiketlemek hem GPU saatini boşa harcar hem de (temperature=0 olsa da)
+    # gereksiz bir tekrar iş demektir. Bu yüzden output_path'te zaten bir
+    # olasılığı olan id'leri baştan çıkarıp sadece YENİ (henüz etiketlenmemiş)
+    # satırları işliyoruz; sonda eski + yeni sonuçlar birleştirilip aynı
+    # dosyaya geri yazılıyor. Böylece "marjini genişlet, delta'yı etiketle"
+    # iş akışı hiçbir satırı tekrar Qwen'e göndermeden çalışır.
+    previously_labeled = pd.read_csv(output_path) if output_path.exists() else pd.DataFrame(columns=["id", "prob"])
 
     set_seed(cfg.seed)
 
@@ -143,11 +160,52 @@ def run(cfg, run_dir: Path, logger: logging.Logger, force: bool = False) -> dict
         from vllm import LLM, SamplingParams
         from transformers import AutoTokenizer
 
-        slice_df = pd.read_parquet(slice_path)
+        full_slice_df = pd.read_parquet(slice_path)
         debug_n = cfg.relabel.get("debug_n_rows")
         if debug_n:
-            slice_df = slice_df.sample(n=min(debug_n, len(slice_df)), random_state=cfg.seed).reset_index(drop=True)
-            logger.info(f"[debug_n_rows={debug_n}] relabel için {len(slice_df):,} satıra düşürüldü")
+            full_slice_df = full_slice_df.sample(n=min(debug_n, len(full_slice_df)), random_state=cfg.seed).reset_index(drop=True)
+            logger.info(f"[debug_n_rows={debug_n}] relabel için {len(full_slice_df):,} satıra düşürüldü")
+
+        already_ids = set(previously_labeled["id"]) if not previously_labeled.empty else set()
+        slice_df = full_slice_df[~full_slice_df["id"].isin(already_ids)].reset_index(drop=True)
+        n_already = len(full_slice_df) - len(slice_df)
+        if n_already:
+            logger.info(
+                f"{n_already:,} satır önceki bir relabel çalışmasından zaten etiketlenmiş, "
+                f"tekrar Qwen'e gönderilmeyecek. Sadece {len(slice_df):,} yeni satır işlenecek."
+            )
+
+        # shard dizini, İŞLENECEK DELTA'nın GERÇEK İÇERİĞİNİN hash'ine göre
+        # ad alanına ayrılıyor (margin değeri gibi dolaylı bir proxy'ye göre
+        # DEĞİL): aynı delta ile yarıda kalan bir çalışma doğru resume
+        # edilir; delta herhangi bir sebeple değişirse (margin genişletme,
+        # prepare/infer'ın yeniden çalıştırılması, ...) farklı bir hash
+        # üretilir ve eski shard'lar YANLIŞLIKLA "tamamlanmış" sayılmaz.
+        # Sadece margin'e göre adlandırmak, dilim içeriği başka bir sebeple
+        # değişip margin aynı kalırsa sessizce hatalı sonuç üretebilirdi.
+        content_fingerprint = hashlib.md5(
+            "|".join(sorted(slice_df["id"].astype(str))).encode("utf-8")
+        ).hexdigest()[:12]
+        shards_dir = relabel_stage_dir / "shards" / f"delta_{content_fingerprint}"
+        shards_dir.mkdir(parents=True, exist_ok=True)
+
+        if len(slice_df) == 0:
+            logger.info("İşlenecek yeni satır yok, mevcut relabel çıktısı aynen korunuyor.")
+            merged = full_slice_df.merge(previously_labeled, on="id", how="left")
+            qwen_pred = (merged["prob"] >= 0.5).astype(int)
+            stats = {
+                "n_rows": len(previously_labeled),
+                "n_new_rows": 0,
+                "n_already_labeled": n_already,
+                "model_name": cfg.relabel.model_name,
+                "agree_with_teacher": round(float((qwen_pred == merged["teacher_label"]).mean()), 4),
+                "agree_with_student": round(
+                    float((qwen_pred == (merged["student_prob"] >= 0.5).astype(int)).mean()), 4
+                ),
+                "output_path": str(output_path),
+            }
+            mark_stage_done(relabel_stage_dir, stats)
+            return stats
 
         model_name = cfg.relabel.model_name
         logger.info(f"Relabel modeli yükleniyor: {model_name} (27B ölçeğinde bir model için birkaç dakika sürebilir)")
@@ -188,7 +246,7 @@ def run(cfg, run_dir: Path, logger: logging.Logger, force: bool = False) -> dict
         shard_size = cfg.relabel.get("shard_size", 5000)
         n_total = len(slice_df)
         n_shards = (n_total + shard_size - 1) // shard_size
-        logger.info(f"Toplam {n_total:,} satır, {n_shards} shard'a bölünüyor (shard_size={shard_size:,})")
+        logger.info(f"İşlenecek {n_total:,} yeni satır, {n_shards} shard'a bölünüyor (shard_size={shard_size:,})")
 
         n_skipped = 0
         n_fallback = 0
@@ -226,18 +284,33 @@ def run(cfg, run_dir: Path, logger: logging.Logger, force: bool = False) -> dict
                 f"prompt_template ya da max_tokens ayarını gözden geçirin."
             )
 
-        logger.info("Tüm relabel shard'ları birleştiriliyor...")
+        logger.info("Yeni satırların shard'ları birleştiriliyor...")
         shard_files = sorted(shards_dir.glob("shard_*.parquet"))
-        all_df = pd.concat([pd.read_parquet(f) for f in shard_files], axis=0, ignore_index=True)
+        new_df = pd.concat([pd.read_parquet(f) for f in shard_files], axis=0, ignore_index=True)
+        new_df = new_df.drop_duplicates(subset="id", keep="last")
+
+        # Önceki çalıştırmada etiketlenmiş satırlarla birleştir — bu, marjin
+        # genişletilip sadece delta işlendiğinde eski sonuçların kaybolmamasını
+        # sağlıyor. Çakışma teorik olarak olmamalı (already_ids zaten
+        # çıkarılmıştı) ama olursa yeni sonuç kazansın diye keep='last'.
+        all_df = (
+            new_df
+            if previously_labeled.empty
+            else pd.concat([previously_labeled, new_df], axis=0, ignore_index=True)
+        )
         all_df = all_df.drop_duplicates(subset="id", keep="last")
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         all_df.to_csv(output_path, index=False)
-        logger.info(f"Relabel sonucu yazıldı: {output_path} ({len(all_df):,} satır)")
+        logger.info(
+            f"Relabel sonucu yazıldı: {output_path} (toplam {len(all_df):,} satır, "
+            f"bunun {len(new_df):,} tanesi bu çalıştırmada yeni etiketlendi)"
+        )
 
         # Teşhis amaçlı: Qwen'in kararı teacher/student ile ne kadar örtüşüyor?
-        # Bunlar merge'e dahil edilmiyor, sadece log/rapor amaçlı.
-        merged = slice_df.merge(all_df, on="id", how="left")
+        # Dilimin TAMAMI (eski + yeni) üzerinden hesaplanıyor. Bunlar merge'e
+        # dahil edilmiyor, sadece log/rapor amaçlı.
+        merged = full_slice_df.merge(all_df, on="id", how="left")
         qwen_pred = (merged["prob"] >= 0.5).astype(int)
         agree_teacher = float((qwen_pred == merged["teacher_label"]).mean())
         agree_student = float((qwen_pred == (merged["student_prob"] >= 0.5).astype(int)).mean())
@@ -248,6 +321,8 @@ def run(cfg, run_dir: Path, logger: logging.Logger, force: bool = False) -> dict
 
         stats = {
             "n_rows": len(all_df),
+            "n_new_rows": len(new_df),
+            "n_already_labeled": n_already,
             "n_fallback": n_fallback,
             "model_name": model_name,
             "agree_with_teacher": round(agree_teacher, 4),
