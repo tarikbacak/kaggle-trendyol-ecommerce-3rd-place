@@ -1,0 +1,97 @@
+# =============================================================================
+# base.yaml — tüm deneylerin miras aldığı ortak ayarlar.
+#
+# Bir deney config'i (örn. exp01_xlmr.yaml) sadece DEĞİŞTİRMEK istediği
+# alanları yazar; burada olup orada yazılmayan her şey aynen kullanılır
+# (bkz. src/config.py -> _deep_merge). Bu dosyayı doğrudan bir deney olarak
+# ÇALIŞTIRMAYIN; sadece diğer config'lerin temelidir.
+# =============================================================================
+
+experiment:
+  name: null   # null ise config dosya adından türetilir (örn. exp01_xlmr)
+
+paths:
+  items_csv: "data/items.csv"
+  terms_csv: "data/terms.csv"
+  training_pairs_csv: "data/training_pairs.csv"
+  submission_pairs_csv: "data/submission_pairs.csv"
+  gemma_labels_csv: "data/gemma_labels.csv"
+  sample_submission_csv: "data/sample_submission.csv"
+  models_dir: "models"
+  outputs_dir: "outputs"
+  runs_dir: "outputs/runs"
+  slices_dir: "outputs/slices"
+  relabels_dir: "outputs/relabels"
+
+seed: 42
+
+# ---------------------------------------------------------------------------
+# Model
+# ---------------------------------------------------------------------------
+model:
+  name: "xlm-roberta-large"   # student model; Gemma teacher'ı taklit etmeyi öğrenecek
+  max_length: 256
+
+# ---------------------------------------------------------------------------
+# Metin şablonu: (arama terimi, ürün) çiftini tek bir metne çevirirken
+# alanların ne kadarının kullanılacağı. attributes serbest metin gibi çok
+# uzun olabildiği için (bazı ürünlerde onlarca özellik listeleniyor) ayrı
+# bir limitle kırpılıyor; title ve category token bütçesinden daha büyük
+# pay alsın istiyoruz çünkü alaka düzeyini en çok onlar belirliyor.
+# ---------------------------------------------------------------------------
+text_template:
+  title_max_chars: 200
+  category_max_chars: 150
+  attributes_max_chars: 300
+
+# ---------------------------------------------------------------------------
+# Aşama 1: prepare
+# ---------------------------------------------------------------------------
+data_prep:
+  debug_n_rows: null    # null ise tüm veri; küçük bir tamsayı ise sadece o kadar satır (hızlı test için)
+  val_ratio: 0.02        # verinin %2'si validation (macro-F1 bu sette hesaplanır)
+  num_proc: 8            # tokenization için paralel process sayısı
+
+# ---------------------------------------------------------------------------
+# Aşama 2: train
+# ---------------------------------------------------------------------------
+train:
+  batch_size: 64
+  grad_accum: 2
+  lr: 2.0e-5
+  epochs: 2
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  bf16: true               # H100 için bf16 (fp16 yerine, sayısal stabilite daha iyi)
+  tf32: true                # H100 matmul hızlanması için
+  save_steps: 500
+  save_total_limit: 2       # disk şişmesin diye sadece son 2 checkpoint tutulur
+  eval_steps: 500
+  logging_steps: 50
+  dataloader_num_workers: 8
+  dataloader_pin_memory: true
+
+# ---------------------------------------------------------------------------
+# Aşama 3: infer
+# ---------------------------------------------------------------------------
+infer:
+  shard_size: 50000    # 3.36M satır bu boyutta parçalara bölünüp ayrı ayrı işlenir (resume için)
+  batch_size: 256
+
+# ---------------------------------------------------------------------------
+# Aşama 4: slice
+# ---------------------------------------------------------------------------
+slice:
+  uncertainty_margin: 0.15   # |prob - 0.5| < margin ise "kararsız" sayılır
+
+# ---------------------------------------------------------------------------
+# Aşama 5: merge
+# strategy:
+#   - teacher_only   : dilim içinde de teacher etiketi aynen korunur (kontrol amaçlı)
+#   - majority_vote   : teacher + student + harici relabel'ların çoğunluk oyu
+#   - prob_mean       : student ve harici relabel olasılıklarının ortalaması, threshold ile eşiklenir
+# ---------------------------------------------------------------------------
+merge:
+  strategy: "prob_mean"
+  prob_mean_threshold: 0.5
+  max_diff_ratio_warn: 0.10   # teacher'dan farklı satır oranı bunu aşarsa uyarı ver

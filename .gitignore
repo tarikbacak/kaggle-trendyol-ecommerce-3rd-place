@@ -1,0 +1,19 @@
+# Sanal ortamlar
+.venv/
+venv/
+
+# Veri ve üretilen artefaktlar (büyük, tekrar üretilebilir/indirilir)
+data/
+models/
+outputs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Diğer
+.DS_Store
+*.log
+.claude/

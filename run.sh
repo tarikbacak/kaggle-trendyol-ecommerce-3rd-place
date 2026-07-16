@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# =============================================================================
+# run.sh — uzun süren aşamaları arka planda (nohup) başlatan sarmalayıcı.
+#
+# Kullanım:
+#   bash run.sh <exp_config_adı> <aşama> [ek argümanlar...]
+# Örnekler:
+#   bash run.sh exp01_xlmr prepare
+#   bash run.sh exp01_xlmr train --resume
+#   bash run.sh exp01_xlmr all --force
+#
+# Neden nohup: SSH bağlantısı kopsa bile iş arka planda devam etsin diye.
+# Konsol çıktısı (traceback dahil ham stdout/stderr) outputs/runs/_nohup/
+# altına yazılır; asıl detaylı/yapılandırılmış log ise ilgili run
+# dizinindeki pipeline.log'dadır (bkz. src/status.py — ilk bakılacak yer).
+# tmux tercih ederseniz README'deki alternatif bölüme bakın.
+# =============================================================================
+set -euo pipefail
+
+if [ $# -lt 2 ]; then
+  echo "Kullanım: bash run.sh <exp_config_adı> <aşama> [ek argümanlar]"
+  echo "Örnek   : bash run.sh exp01_xlmr train --resume"
+  exit 1
+fi
+
+EXP_NAME="$1"
+STAGE="$2"
+shift 2
+EXTRA_ARGS=("$@")
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$REPO_ROOT"
+
+CONFIG_PATH="src/configs/${EXP_NAME}.yaml"
+if [ ! -f "$CONFIG_PATH" ]; then
+  echo "HATA: Config dosyası bulunamadı: $CONFIG_PATH"
+  echo "Kullanılabilir config'ler:"
+  ls src/configs/*.yaml 2>/dev/null | sed 's/^/  - /'
+  exit 1
+fi
+
+NOHUP_DIR="outputs/runs/_nohup"
+mkdir -p "$NOHUP_DIR"
+TS="$(date +%Y%m%d_%H%M%S)"
+JOB_NAME="${EXP_NAME}_${STAGE}_${TS}"
+CONSOLE_LOG="${NOHUP_DIR}/${JOB_NAME}.console.log"
+PID_FILE="${NOHUP_DIR}/${JOB_NAME}.pid"
+
+PYTHON_BIN="${PYTHON_BIN:-.venv/bin/python}"
+if [ ! -x "$PYTHON_BIN" ]; then
+  echo "HATA: Python bulunamadı: $PYTHON_BIN (PYTHON_BIN ortam değişkeniyle override edebilirsiniz)"
+  exit 1
+fi
+
+echo "Başlatılıyor: ${EXP_NAME} / ${STAGE}  (konsol log: ${CONSOLE_LOG})"
+nohup "$PYTHON_BIN" -m src.run --config "$CONFIG_PATH" --stage "$STAGE" "${EXTRA_ARGS[@]}" \
+  > "$CONSOLE_LOG" 2>&1 &
+echo $! > "$PID_FILE"
+
+echo "PID: $(cat "$PID_FILE")"
+echo "Durum özeti için  : ${PYTHON_BIN} -m src.status"
+echo "Canlı log izlemek için: tail -f ${CONSOLE_LOG}"

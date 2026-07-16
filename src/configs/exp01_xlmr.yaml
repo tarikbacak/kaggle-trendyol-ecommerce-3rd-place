@@ -1,0 +1,28 @@
+# =============================================================================
+# exp01_xlmr.yaml — ilk temel deney: xlm-roberta-large student, prob_mean merge.
+#
+# base.yaml'daki her şeyi miras alır; burada sadece bu deneye özgü olan ya
+# da vurgulanmak istenen ayarlar override ediliyor. Yeni bir senaryo denemek
+# için bu dosyayı kopyalayıp (örn. exp02_mdeberta.yaml) farklı alanları
+# değiştirmeniz yeterli — bkz. README "Yeni senaryo ekleme".
+# =============================================================================
+
+experiment:
+  name: "exp01_xlmr"
+
+model:
+  name: "xlm-roberta-large"
+  max_length: 256
+
+train:
+  batch_size: 64
+  grad_accum: 2
+  lr: 2.0e-5
+  epochs: 2
+
+slice:
+  uncertainty_margin: 0.15
+
+merge:
+  strategy: "prob_mean"
+  prob_mean_threshold: 0.5

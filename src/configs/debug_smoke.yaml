@@ -1,0 +1,13 @@
+# Uçtan uca hızlı doğrulama için küçük ölçekli deney config'i.
+# Gerçek deneyler için değil, sadece pipeline'ın çalıştığını doğrulamak içindir.
+experiment:
+  name: "debug_smoke"
+
+model:
+  name: "xlm-roberta-large"
+  max_length: 256
+
+data_prep:
+  debug_n_rows: 2000
+  val_ratio: 0.1
+  num_proc: 4
