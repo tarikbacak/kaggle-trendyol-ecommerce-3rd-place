@@ -59,6 +59,23 @@ fi
 # zararsız (bkz. src/relabel.py başındaki not).
 export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
 
+# HF/vLLM cache konumu — bu sunucuda ölçülmüş iki gerçek (2026-07-16):
+#   * /workspace bir network volume ve KOTA SINIRLI: df 138TB boş gösterse de
+#     yazma testi ~81GB toplam kotayı doğruladı (63GB kullanımda, ~18GB boş).
+#     Qwen3.6-27B ~55GB istediği için buraya indirme "Disk quota exceeded"
+#     (os error 122) ile çöküyor.
+#   * Container kök diski (/) 100GB ve ~96GB boş; 60GB'lık yazma testi
+#     başarılı. Model cache'i için doğru yer burası. (Not: kök disk pod
+#     yeniden oluşturulursa silinir — cache olduğu için kabul edilebilir,
+#     model gerekirse tekrar indirilir.)
+# DİKKAT: ~/.bashrc içinde "export HF_HOME=/workspace/hf_cache" tanımlı;
+# bu yüzden burada ${HF_HOME:-...} (yalnızca boşsa ata) KULLANMIYORUZ,
+# bilerek üzerine yazıyoruz — aksi halde .bashrc'deki değer kota sınırlı
+# /workspace'i geri getirip aynı hatayı tekrarlatıyor.
+export HF_HOME="/root/.cache/huggingface"
+export VLLM_CACHE_ROOT="/root/.cache/vllm"
+mkdir -p "$HF_HOME" "$VLLM_CACHE_ROOT"
+
 echo "Başlatılıyor: ${EXP_NAME} / ${STAGE}  (konsol log: ${CONSOLE_LOG})"
 nohup "$PYTHON_BIN" -m src.run --config "$CONFIG_PATH" --stage "$STAGE" "${EXTRA_ARGS[@]}" \
   > "$CONSOLE_LOG" 2>&1 &

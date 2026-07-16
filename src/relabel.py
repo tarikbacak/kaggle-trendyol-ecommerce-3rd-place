@@ -54,6 +54,19 @@ from src.utils import check_files_exist, log_stage_timing, mark_stage_done, set_
 # da güvenlik ağı olması.
 os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
 
+# HF/vLLM cache'inin KONUMU bu sunucuda kritik (2026-07-16'da yazma
+# testleriyle doğrulandı): /workspace network volume'ü kota sınırlı
+# (~81GB toplam; Qwen3.6-27B'nin ~55GB'ı sığmıyor, indirme "Disk quota
+# exceeded" ile çöküyor), container kök diski (/) ise ~96GB boş ve modeli
+# rahatça alıyor. Üstelik ~/.bashrc "HF_HOME=/workspace/hf_cache" export
+# ettiği için setdefault yeterli DEĞİL — ortamdan gelen bu değeri bilerek
+# eziyoruz. run.sh de aynısını yapıyor; buradaki kopya, relabel'ın run.sh
+# dışında (doğrudan `python -m src.run`) çalıştırıldığı durum için.
+# (Kök disk pod yeniden oluşturulunca silinir; cache olduğu için kabul
+# edilebilir, model gerekirse tekrar indirilir.)
+os.environ["HF_HOME"] = os.environ.get("TRENDYOL_HF_HOME", "/root/.cache/huggingface")
+os.environ["VLLM_CACHE_ROOT"] = os.environ.get("TRENDYOL_VLLM_CACHE", "/root/.cache/vllm")
+
 
 def _build_prompt(tokenizer, text: str, template: str, enable_thinking: bool) -> str:
     """Chat template'i uygulayıp tek bir prompt string'i üretir. Qwen3 ailesi

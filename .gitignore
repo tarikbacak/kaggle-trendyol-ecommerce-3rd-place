@@ -7,6 +7,10 @@ data/
 models/
 outputs/
 
+# HF/vLLM model cache'i (run.sh burayı /workspace'in büyük hacmi olarak
+# ayarlıyor, bkz. run.sh içindeki HF_HOME/VLLM_CACHE_ROOT notu)
+.cache/
+
 # Python
 __pycache__/
 *.pyc

@@ -72,8 +72,27 @@ etmeniz gerekir:
 export VLLM_USE_FLASHINFER_SAMPLER=0
 ```
 
-Bu iki ayar da küçük bir modelle (Qwen3-0.6B) uçtan uca doğrulandı;
-detaylı gerekçe `src/relabel.py` dosyasının başındaki yorumda.
+Üçüncü nokta — **disk yeri** (2026-07-16'da yazma testleriyle ölçüldü,
+sezgilere aykırı olduğu için önemli): `df` çıktısı `/workspace` için
+138TB boş gösterse de bu bir network volume ve **kullanıcı kotası
+~81GB** — pipeline verileri (~63GB) zaten çoğunu kullanıyor, Qwen3.6-27B
+indirmesi (~55GB) "Disk quota exceeded (os error 122)" ile yarıda
+kesiliyor. Container'ın kök diski (`/`) ise 100GB ve ~96GB gerçekten boş;
+model cache'i için doğru yer burası (pod yeniden oluşturulursa silinir,
+ama cache olduğu için tekrar indirilir). Ek tuzak: `~/.bashrc` içinde
+`export HF_HOME=/workspace/hf_cache` tanımlı — bu, "sadece boşsa ata"
+mantığındaki her scripti sessizce kota sınırlı volume'e geri yönlendirir.
+Bu yüzden `run.sh` ve `relabel.py`, `HF_HOME`/`VLLM_CACHE_ROOT`'u
+**bilerek ezerek** `/root/.cache/` altına ayarlar. Elle çalıştırıyorsanız:
+
+```bash
+export HF_HOME=/root/.cache/huggingface
+export VLLM_CACHE_ROOT=/root/.cache/vllm
+```
+
+Bu üç ayar da (cu129 wheel, flashinfer kapatma, cache yönlendirme) küçük
+bir modelle (Qwen3-0.6B) uçtan uca doğrulandı; detaylı gerekçe
+`src/relabel.py` dosyasının başındaki yorumda.
 
 ## Örnek iş akışı
 
