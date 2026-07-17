@@ -1,0 +1,35 @@
+# =============================================================================
+# exp04_qwen_p2.yaml — Qwen self-ensemble: AYNI dilimi FARKLI bir prompt'la
+# ikinci kez etiketle. Çıktı ayrı bir dosyaya (exp04_qwen_p2.csv) yazılır;
+# merge, outputs/relabels/ altındaki her dosyayı bağımsız hakem olarak
+# otomatik kattığı için bu ikinci görüş prob_mean/majority'ye kendiliğinden girer.
+#
+# Prompt farkları (bilinçli): rol tanımı farklı, kurallar müşteri-memnuniyeti
+# perspektifinden, alan sırası aynı ama karar kriterleri farklı ifade edildi —
+# amaç aynı modelden dekore edilmiş bağımsız-ish ikinci bir görüş almak.
+#
+# Dilim dosyası exp03_ensemble'ınkiyle AYNI olmalı: experiment.name farklı
+# olduğu için slices/exp04_qwen_p2.parquet aranır; koşturmadan önce
+# exp03_ensemble.parquet bu ada kopyalanmalı (bkz. son-gün akış notu).
+# =============================================================================
+
+experiment:
+  name: "exp04_qwen_p2"
+
+relabel:
+  model_name: "Qwen/Qwen3.6-27B"
+  output_filename: "exp04_qwen_p2.csv"
+  prompt_template: |
+    Trendyol'da çalışan deneyimli bir ürün arama kalite denetçisisin.
+    Görevin: Bir müşteri aşağıdaki aramayı yaptığında, gösterilen bu ürünü
+    sonuçlar arasında görmekten memnun olur muydu?
+
+    {text}
+
+    Değerlendirme kriterlerin:
+    - Müşterinin arama niyetini düşün: ne almak istiyor, hangi kategori, kimin için?
+    - Ürün bu niyete uygunsa (doğru ürün tipi, uygun kategori/cinsiyet/yaş grubu) cevap "1".
+    - Ürün farklı bir ürün tipi, yanlış hedef kitle ya da sadece uzaktan ilişkili bir aksesuar/parça ise cevap "0".
+    - Kararsız kaldığında müşteri memnuniyetini esas al: "bunu mu arıyordum?" sorusuna dürüst cevap ver.
+
+    SADECE tek karakter yaz: "1" ya da "0".

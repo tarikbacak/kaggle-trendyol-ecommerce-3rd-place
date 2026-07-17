@@ -1,0 +1,23 @@
+# =============================================================================
+# qwen_recall.yaml — Qwen'in BİLİNEN POZİTİFLER üzerindeki gerçek isabet ölçümü.
+#
+# Slice dosyası pipeline'ın slice aşamasından DEĞİL, scratch_calib_students.py
+# tarafından üretilir (outputs/slices/qwen_recall.parquet): 250K gerçek-pozitif
+# training çiftinden, student ensemble'ın zorlandığı satırların tamamı + 10K
+# rastgele kolay satır. teacher_label kolonu burada gerçek etiket (hepsi 1)
+# olduğundan, relabel'ın raporladığı "agree_with_teacher" doğrudan Qwen'in
+# recall'u olur.
+#
+# ÖNEMLİ: paths.relabels_dir bilerek ayrı bir dizine (relabels_eval) yönlendirildi;
+# outputs/relabels/ altına yazılsaydı merge aşaması bu değerlendirme dosyasını da
+# otomatik hakem olarak katardı (TRN_ id'leri eşleşmeyeceği için zararsız ama kirli).
+# =============================================================================
+
+experiment:
+  name: "qwen_recall"
+
+paths:
+  relabels_dir: "outputs/relabels_eval"
+
+relabel:
+  model_name: "Qwen/Qwen3.6-27B"

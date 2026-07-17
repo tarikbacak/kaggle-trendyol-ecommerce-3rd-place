@@ -179,6 +179,53 @@ genişlemeyle eklenen delta'yı işler. Bu sayede marjini adım adım
 (0.20, 0.25, 0.30...) deneyip her adımda submission skorunu ölçmek,
 tüm dilimi baştan etiketlemekten çok daha ucuza gelir.
 
+## Son gün: gerçek-etiket kalibrasyonu + asimetrik merge (2026-07-17)
+
+Yarışmanın son gününde, merge kuralı ilk kez GERÇEK etiketle kalibre edildi
+ve final submission bu kalibrasyona göre üretildi. Metrik: macro-F1 (iki
+sınıfın F1 ortalaması — azınlık sınıfı olan 1'in recall'u bu yüzden değerli).
+Akış, sırasıyla şu scriptlerle tekrar üretilebilir:
+
+1. `scratch_calib_students.py` — 250K bilinen-pozitif training çiftine
+   (training_pairs.csv, tamamı label=1) iki student ile infer; ensemble'ın
+   zorlandığı satırlar + 10K rastgele kolay satırdan 12.436 satırlık
+   "stres kümesi" üretir (`outputs/slices/qwen_recall.parquet`).
+   Ayrıca test setiyle (term_id,item_id) sızıntı kontrolü yapıldı: çakışma 0.
+2. `bash run.sh qwen_recall relabel` — stres kümesini Qwen'e etiketletir
+   (config: `qwen_recall.yaml`; çıktı bilerek `outputs/relabels_eval/`
+   altına gider ki merge onu hakem sanmasın).
+3. `scratch_calib_analyze.py` — ana bulgular: (a) kararsız bantta student
+   ensemble Qwen'den isabetli (recall 0.72 vs 0.58) -> Qwen ağırlığını
+   ARTIRMA yolu elendi; (b) mevcut prob_mean>=0.5 kuralı bantta gerçek
+   pozitiflerin %37'sini yanlışlıkla 0'a çeviriyor (eşik 0.35'te %10) ->
+   asimetrik kural doğdu; (c) LB aritmetiği (teacher 0.971 -> exp03 0.974,
+   42K çeviriden net +10K) aynı sonucu bağımsız doğruluyor.
+4. exp03 marjini 0.25 -> 0.35 genişletildi, `slice --force` + delta-only
+   `relabel --force` (sadece yeni 21K satır Qwen'e gitti).
+5. `bash run.sh exp04_qwen_p2 relabel` — aynı dilime FARKLI prompt'la ikinci
+   Qwen turu (config: `exp04_qwen_p2.yaml`; önce dilim parquet'i
+   `outputs/slices/exp04_qwen_p2.parquet` adına kopyalanır). İki turun uyumu
+   %74 çıktı ve tur-2 stres kümesinde ölçülemediği için ortalamaya ALINMADI;
+   sadece tur-1'in cevapsız (fallback 0.5) bıraktığı 4.314 satırın yaması
+   olarak kullanıldı.
+6. `scratch_merge_variants.py` — 7 aday kuralın karşılaştırması.
+7. `scratch_final_asym.py` — FINAL dosya: dilim içinde teacher=1 -> 0
+   çevirisi SADECE pm<0.35 ise, teacher=0 -> 1 çevirisi pm>=0.5 ise.
+   Çıktı: `outputs/submission_FINAL_asym.csv` (teacher'dan fark %0.92;
+   0.974'lük exp03 dosyasından 14.131 satır farklı, 13.781'i "yanlış 1->0
+   çevirisinin geri alınması" yönünde).
+
+Kaggle final seçiminde exp03 (0.974) + FINAL_asym BİRLİKTE seçilmeli:
+public LB verinin %15'i, sıralamayı private %85 belirliyor; kalibrasyon
+LB'den bağımsız gerçek etiketle yapıldığı için kazanç beklentisi private'a
+aynen taşınır, kötü senaryoda exp03 yedek kalır.
+
+DİKKAT: `outputs/relabels/` altında artık İKİ dosya var (tur-1 ve
+exp04_qwen_p2.csv). Pipeline'ın `merge` aşaması ikisini de otomatik hakem
+olarak katar — final dosya bu yüzden pipeline merge'iyle DEĞİL,
+`scratch_final_asym.py` ile üretildi. Pipeline merge'i yeniden koşacaksanız
+bunu hesaba katın (gerekirse p2 dosyasını geçici taşıyın).
+
 ## Durum kontrolü
 
 ```bash

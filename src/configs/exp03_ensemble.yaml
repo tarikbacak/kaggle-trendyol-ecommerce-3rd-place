@@ -24,7 +24,10 @@ ensemble:
   weights: [1.0, 1.0]   # leaderboard skorları eşit (0.973/0.973) olduğu için eşit ağırlık
 
 slice:
-  uncertainty_margin: 0.25   # exp01/exp02 ile aynı (karşılaştırılabilirlik)
+  uncertainty_margin: 0.35   # 0.25'ten genişletildi (2026-07-17, son gün): daha
+                              # fazla satırı Qwen hakemliğine göndermek için;
+                              # relabel delta-only çalıştığı için önceki 97K
+                              # etiket yeniden üretilmez, sadece yeni satırlar işlenir
 
 relabel:
   model_name: "Qwen/Qwen3.6-27B"
