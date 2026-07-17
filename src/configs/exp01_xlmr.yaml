@@ -21,7 +21,7 @@ train:
   epochs: 2
 
 slice:
-  uncertainty_margin: 0.15
+  uncertainty_margin: 0.25
 
 relabel:
   model_name: "Qwen/Qwen3.6-27B"

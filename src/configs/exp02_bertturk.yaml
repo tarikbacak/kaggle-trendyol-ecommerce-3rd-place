@@ -1,0 +1,42 @@
+# =============================================================================
+# exp02_bertturk.yaml — ikinci deney: tamamen Türkçe eğitilmiş BERTurk student.
+#
+# Hipotez: Türkçe'ye özel tokenizer/vocab (BERTurk, 35GB Türkçe korpus),
+# XLM-R'nin 100 dilli paylaşımlı vocab'ına göre arama terimlerini ve ürün
+# başlıklarını daha az parçaya bölerek 256 token'lık pencerede daha yoğun
+# sinyal taşır; literatürde BERTurk-base, XLM-R-base'i Türkçe görevlerde
+# geçiyor. Model base boyutunda (~110M, XLM-R-large'ın ~1/5'i) olduğu için
+# eğitim de belirgin şekilde daha hızlı olacak.
+#
+# exp01 ile karşılaştırılabilirlik için seed, val_ratio, uncertainty_margin
+# ve merge stratejisi AYNI bırakıldı; sadece model ve ona bağlı eğitim
+# hiperparametreleri değişti.
+# =============================================================================
+
+experiment:
+  name: "exp02_bertturk"
+
+model:
+  name: "dbmdz/bert-base-turkish-cased"
+  max_length: 256
+
+train:
+  # Model XLM-R-large'ın ~1/5'i boyutunda olduğundan batch 2 katına
+  # çıkarılıp grad_accum yarıya indirildi — efektif batch exp01 ile aynı
+  # (128) kalıyor ki lr/şedül karşılaştırması adil olsun. lr, base boyutlu
+  # BERT'ler için yaygın fine-tuning aralığının ortasından (3e-5) seçildi;
+  # large modeller daha düşük lr ister (exp01'de 2e-5 olması bu yüzdendi).
+  batch_size: 128
+  grad_accum: 1
+  lr: 3.0e-5
+  epochs: 2
+
+slice:
+  uncertainty_margin: 0.25   # exp01'in güncel değeriyle aynı (karşılaştırılabilirlik)
+
+relabel:
+  model_name: "Qwen/Qwen3.6-27B"
+
+merge:
+  strategy: "prob_mean"
+  prob_mean_threshold: 0.5
