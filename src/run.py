@@ -15,7 +15,7 @@ import sys
 import time
 import traceback
 
-from src import data_prep, infer, merge, slice as slice_stage, train
+from src import data_prep, ensemble, infer, merge, slice as slice_stage, train
 from src.config import load_config
 from src.utils import append_registry, get_or_create_run_dir, registry_row, save_resolved_config, setup_logging
 
@@ -33,8 +33,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--stage",
         required=True,
-        choices=STAGE_ORDER + ["all"],
-        help="Çalıştırılacak aşama ('all' hepsini sırayla koşturur)",
+        # "ensemble" sıralı akışın (all) parçası değil: kaynak deneylerin
+        # infer'ları bitmişken, train/infer gerektirmeyen bir birleştirme
+        # aşamasıdır ve slice'tan önce elle çağrılır (bkz. README).
+        choices=STAGE_ORDER + ["ensemble", "all"],
+        help="Çalıştırılacak aşama ('all' hepsini sırayla koşturur; 'ensemble' yalnızca elle çağrılır)",
     )
     parser.add_argument("--resume", action="store_true", help="train aşamasında son checkpoint'ten devam et")
     parser.add_argument(
@@ -55,6 +58,8 @@ def _run_single_stage(stage: str, cfg, run_dir, logger, args) -> dict:
         return train.run(cfg, run_dir, logger, force=args.force, resume=args.resume)
     if stage == "infer":
         return infer.run(cfg, run_dir, logger, force=args.force)
+    if stage == "ensemble":
+        return ensemble.run(cfg, run_dir, logger, force=args.force)
     if stage == "slice":
         return slice_stage.run(cfg, run_dir, logger, force=args.force)
     if stage == "relabel":

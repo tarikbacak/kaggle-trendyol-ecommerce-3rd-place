@@ -1,0 +1,39 @@
+# =============================================================================
+# exp03_ensemble.yaml — exp01 (XLM-R-large) + exp02 (BERTurk) student ensemble.
+#
+# İki model bireysel olarak hem validasyonda (macro-F1 ~0.9784) hem
+# leaderboard'da (0.973) pratikte eşit, ama tahminleri %0.83 oranında
+# (27.948 satır) ayrışıyor — farklı mimari ve tokenizer'ları farklı hatalar
+# yaptırıyor. Olasılıklarının ortalaması, tekil hataları sulandırırken
+# "iki modelin birden emin olduğu" satırları güçlendirir; dilim de bu
+# ortalamaya göre yeniden kesildiği için tek modelin "emin ama yanlış"
+# olduğu satırlar kararsızlık bölgesine kayıp Qwen hakemliğine gidebilir.
+#
+# Akış (train YOK — kaynak deneylerin infer'ları yeniden kullanılır):
+#   bash run.sh exp03_ensemble ensemble   # olasılıkları ortala (~1 dk)
+#   bash run.sh exp03_ensemble slice
+#   bash run.sh exp03_ensemble relabel    # delta-only: sadece dilime YENİ giren satırlar Qwen'e
+#   bash run.sh exp03_ensemble merge
+# =============================================================================
+
+experiment:
+  name: "exp03_ensemble"
+
+ensemble:
+  sources: ["exp01_xlmr", "exp02_bertturk"]
+  weights: [1.0, 1.0]   # leaderboard skorları eşit (0.973/0.973) olduğu için eşit ağırlık
+
+slice:
+  uncertainty_margin: 0.25   # exp01/exp02 ile aynı (karşılaştırılabilirlik)
+
+relabel:
+  model_name: "Qwen/Qwen3.6-27B"
+  # Mevcut Qwen etiket havuzunu (84.330 satır) delta-only mantıkla yeniden
+  # kullan: relabel, bu dosyada zaten olasılığı bulunan id'leri atlayıp
+  # sadece ensemble diliminin YENİ satırlarını Qwen'e gönderir ve sonucu
+  # aynı dosyaya ekler. Böylece önceki ~33 dakikalık GPU işi tekrarlanmaz.
+  output_filename: "exp01_xlmr_qwen_relabel.csv"
+
+merge:
+  strategy: "prob_mean"
+  prob_mean_threshold: 0.5

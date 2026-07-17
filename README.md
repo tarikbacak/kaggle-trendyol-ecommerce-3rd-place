@@ -135,6 +135,30 @@ tmux new -s trendyol
 tmux attach -t trendyol   # tekrar bağlanmak için
 ```
 
+## Birden fazla student'ı ensemble'lamak (ensemble aşaması)
+
+İki (veya daha fazla) deneyin infer çıktısı hazırsa, `ensemble` aşaması
+olasılıklarını id bazında ağırlıklı ortalayıp sanki tek bir "sanal
+student"mış gibi yeni bir run dizinine yazar; slice/relabel/merge bu
+ortalama üzerinde hiçbir değişiklik olmadan çalışır. Kritik nokta: dilim
+de ortalamaya göre yeniden kesilir — tek modelin "emin ama yanlış" olduğu
+satırlar kararsızlık bölgesine kayıp Qwen hakemliğine gidebilir (merge
+içinde geç bir ortalama bu satırları hiç göremezdi).
+
+```bash
+# Örnek config: src/configs/exp03_ensemble.yaml
+# (ensemble.sources: ["exp01_xlmr", "exp02_bertturk"], istenirse weights)
+bash run.sh exp03_ensemble ensemble   # olasılıkları ortala (~5 sn, GPU'suz)
+bash run.sh exp03_ensemble slice
+bash run.sh exp03_ensemble relabel    # delta-only: relabel.output_filename mevcut
+                                       # Qwen dosyasına işaret ederse sadece dilime
+                                       # YENİ giren satırlar etiketlenir
+bash run.sh exp03_ensemble merge
+```
+
+`ensemble`, `--stage all` akışına dahil DEĞİLDİR (train/infer gerektirmeyen,
+kaynak deneyler bittikten sonra elle çağrılan bir birleştirme adımıdır).
+
 ## Dilim marjinini kademeli genişletmek (relabel'ı daha geniş bir kesime uygulamak)
 
 `slice.uncertainty_margin` (varsayılan 0.15), teacher'ın "sessiz hatalarını"
